@@ -43,7 +43,10 @@ import {
   isCreatingGroup,
 } from '../../../state/selectors/conversations.dom.ts';
 import { noopAction } from '../../../state/ducks/noop.std.ts';
-import { createSharedGroupNamesLookup } from '../../../util/sharedGroupNames.dom.ts';
+import {
+  createSharedGroupNamesLookup,
+  getSharedGroupNames,
+} from '../../../util/sharedGroupNames.dom.ts';
 import type { StateType } from '../../../state/reducer.preload.ts';
 import { reducer as rootReducer } from '../../../state/reducer.preload.ts';
 import i18n from '../../util/i18n.node.ts';
@@ -635,10 +638,17 @@ describe('both/state/selectors/conversations-extra', () => {
       labelEmoji: undefined,
       labelString: undefined,
     };
-    const alice = getDefaultConversation({ serviceId: member.aci });
+    const alice = getDefaultConversation({
+      name: 'Alice',
+      serviceId: member.aci,
+    });
     const alias = getDefaultConversation({ serviceId: member.aci });
     const otherMember = { ...member, aci: generateAci() };
-    const bob = getDefaultConversation({ serviceId: otherMember.aci });
+    const bob = getDefaultConversation({
+      name: 'Bob',
+      serviceId: otherMember.aci,
+    });
+    const outsider = getDefaultConversation({ name: 'Outsider' });
     const missing = getDefaultConversation();
     const group = (name: string, timestamp: number): ConversationType => ({
       ...makeGroup(name),
@@ -655,10 +665,15 @@ describe('both/state/selectors/conversations-extra', () => {
           [alice.id]: alice,
           [alias.id]: alias,
           [bob.id]: bob,
+          [outsider.id]: outsider,
           older: group('older', 1),
           first: group('first', 2),
           second: group('second', 2),
           other: { ...group('other', 4), memberships: [otherMember] },
+          shared: {
+            ...group('shared', 0),
+            memberships: [member, member, otherMember],
+          },
           blocked: { ...group('blocked', 3), isBlocked: true },
         },
       },
@@ -669,10 +684,20 @@ describe('both/state/selectors/conversations-extra', () => {
       bob,
       missing,
     ]);
-    assert.deepEqual(lookup(alice.id), ['first', 'second', 'older']);
+    assert.deepEqual(lookup(alice.id), ['first', 'second', 'older', 'shared']);
     assert.deepEqual(lookup(alias.id), lookup(alice.id));
-    assert.deepEqual(lookup(bob.id), ['other']);
+    assert.deepEqual(lookup(bob.id), ['other', 'shared']);
     assert.deepEqual(lookup(missing.id), []);
+
+    const pair = createSharedGroupNamesLookup(state, [alice, bob]);
+    const subset = createSharedGroupNamesLookup(state, [alice, alias, missing]);
+    const ids = [alice.id, alias.id, bob.id, missing.id, outsider.id, 'first'];
+    for (const id of ids) {
+      const expected = getSharedGroupNames(state, id);
+      assert.deepEqual(pair(id), expected);
+      assert.deepEqual(subset(id), expected);
+      assert.deepEqual(lookup(id), expected);
+    }
   });
 
   describe('#getComposableContacts', () => {

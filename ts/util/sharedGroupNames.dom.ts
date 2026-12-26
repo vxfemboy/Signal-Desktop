@@ -45,20 +45,18 @@ export function getSharedGroupNames(
     return EMPTY_ARRAY;
   }
 
-  const groups = findSharedGroups(
-    getAllComposableConversations(state),
-    serviceId
+  return getNamesByRecency(
+    findSharedGroups(getAllComposableConversations(state), serviceId)
   );
-  if (groups.length === 0) {
-    return EMPTY_ARRAY;
-  }
-
-  return getNamesByRecency(groups);
 }
 
 function getNamesByRecency(
   groups: ReadonlyArray<ConversationType>
 ): ReadonlyArray<string> {
+  if (groups.length === 0) {
+    return EMPTY_ARRAY;
+  }
+
   return [...groups]
     .sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0))
     .map(g => g.title ?? '');
@@ -69,7 +67,7 @@ export function createSharedGroupNamesLookup(
   state: StateType,
   contacts: ReadonlyArray<ConversationType>
 ): (conversationId: string) => ReadonlyArray<string> {
-  if (contacts.length <= 2) {
+  if (contacts.length < 3) {
     return id => getSharedGroupNames(state, id);
   }
 
@@ -80,22 +78,35 @@ export function createSharedGroupNamesLookup(
       groupsByServiceId.set(serviceId, []);
     }
   }
+  if (groupsByServiceId.size === 0) {
+    return id => getSharedGroupNames(state, id);
+  }
 
-  getAllComposableConversations(state)
-    .filter(conversation => conversation.type === 'group')
-    .forEach(group => {
-      group.memberships?.forEach(({ aci }) => {
-        const groups = groupsByServiceId.get(aci);
-        if (groups && groups.at(-1) !== group) {
-          groups.push(group);
-        }
-      });
+  function addGroup(group: ConversationType): void {
+    let remaining = groupsByServiceId.size;
+    group.memberships?.some(({ aci }) => {
+      const groups = groupsByServiceId.get(aci);
+      if (groups && groups.at(-1) !== group) {
+        groups.push(group);
+        remaining -= 1;
+      }
+      return remaining === 0;
     });
+  }
+
+  getAllComposableConversations(state).forEach(conversation => {
+    if (conversation.type === 'group') {
+      addGroup(conversation);
+    }
+  });
 
   return id => {
     const serviceId = getServiceIdForConversation(state, id);
-    const groups = serviceId ? groupsByServiceId.get(serviceId) : undefined;
-    return groups?.length ? getNamesByRecency(groups) : EMPTY_ARRAY;
+    if (!serviceId) {
+      return EMPTY_ARRAY;
+    }
+    const groups = groupsByServiceId.get(serviceId);
+    return groups ? getNamesByRecency(groups) : getSharedGroupNames(state, id);
   };
 }
 
