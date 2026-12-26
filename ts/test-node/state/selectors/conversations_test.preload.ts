@@ -43,6 +43,7 @@ import {
   isCreatingGroup,
 } from '../../../state/selectors/conversations.dom.ts';
 import { noopAction } from '../../../state/ducks/noop.std.ts';
+import { createSharedGroupNamesLookup } from '../../../util/sharedGroupNames.dom.ts';
 import type { StateType } from '../../../state/reducer.preload.ts';
 import { reducer as rootReducer } from '../../../state/reducer.preload.ts';
 import i18n from '../../util/i18n.node.ts';
@@ -625,6 +626,53 @@ describe('both/state/selectors/conversations-extra', () => {
         'convo-5',
       ]);
     });
+  });
+
+  it('orders shared groups once per contact even with duplicate members', () => {
+    const member = {
+      aci: generateAci(),
+      isAdmin: false,
+      labelEmoji: undefined,
+      labelString: undefined,
+    };
+    const alice = getDefaultConversation({ serviceId: member.aci });
+    const alias = getDefaultConversation({ serviceId: member.aci });
+    const otherMember = { ...member, aci: generateAci() };
+    const bob = getDefaultConversation({ serviceId: otherMember.aci });
+    const missing = getDefaultConversation();
+    const group = (name: string, timestamp: number): ConversationType => ({
+      ...makeGroup(name),
+      name,
+      title: name,
+      timestamp,
+      memberships: [member, member],
+    });
+    const state = {
+      ...getEmptyRootState(),
+      conversations: {
+        ...getEmptyState(),
+        conversationLookup: {
+          [alice.id]: alice,
+          [alias.id]: alias,
+          [bob.id]: bob,
+          older: group('older', 1),
+          first: group('first', 2),
+          second: group('second', 2),
+          other: { ...group('other', 4), memberships: [otherMember] },
+          blocked: { ...group('blocked', 3), isBlocked: true },
+        },
+      },
+    };
+    const lookup = createSharedGroupNamesLookup(state, [
+      alice,
+      alias,
+      bob,
+      missing,
+    ]);
+    assert.deepEqual(lookup(alice.id), ['first', 'second', 'older']);
+    assert.deepEqual(lookup(alias.id), lookup(alice.id));
+    assert.deepEqual(lookup(bob.id), ['other']);
+    assert.deepEqual(lookup(missing.id), []);
   });
 
   describe('#getComposableContacts', () => {

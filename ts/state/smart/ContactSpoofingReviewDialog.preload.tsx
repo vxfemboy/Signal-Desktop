@@ -12,7 +12,10 @@ import {
   getConversationByServiceIdSelector,
   getSafeConversationWithSameTitle,
 } from '../selectors/conversations.dom.ts';
-import { getSharedGroupNames } from '../../util/sharedGroupNames.dom.ts';
+import {
+  createSharedGroupNamesLookup,
+  getSharedGroupNames,
+} from '../../util/sharedGroupNames.dom.ts';
 import { getOwn } from '../../util/getOwn.std.ts';
 import { assertDev } from '../../util/assert.std.ts';
 import { ContactSpoofingType } from '../../util/contactSpoofing.std.ts';
@@ -102,12 +105,16 @@ export const SmartContactSpoofingReviewDialog = memo(
         conversation.acknowledgedGroupNameCollisions
       );
 
+      const getNames = createSharedGroupNamesLookup(
+        store.getState(),
+        Object.values(groupNameCollisions).flat()
+      );
       const collisionInfoByTitle = mapValues(groupNameCollisions, collisions =>
         collisions.map(collision => ({
           conversation: collision,
           isSignalConnection: isSignalConnection(collision),
           oldName: getOwn(previouslyAcknowledgedTitlesById, collision.id),
-          sharedGroupNames: getSharedGroupNamesForId(collision.id),
+          sharedGroupNames: getNames(collision.id),
         }))
       );
 

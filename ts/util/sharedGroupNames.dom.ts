@@ -53,9 +53,50 @@ export function getSharedGroupNames(
     return EMPTY_ARRAY;
   }
 
+  return getNamesByRecency(groups);
+}
+
+function getNamesByRecency(
+  groups: ReadonlyArray<ConversationType>
+): ReadonlyArray<string> {
   return [...groups]
     .sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0))
     .map(g => g.title ?? '');
+}
+
+// Review every colliding contact against the same snapshot of group membership.
+export function createSharedGroupNamesLookup(
+  state: StateType,
+  contacts: ReadonlyArray<ConversationType>
+): (conversationId: string) => ReadonlyArray<string> {
+  if (contacts.length <= 2) {
+    return id => getSharedGroupNames(state, id);
+  }
+
+  const groupsByServiceId = new Map<string, Array<ConversationType>>();
+  for (const { id } of contacts) {
+    const serviceId = getServiceIdForConversation(state, id);
+    if (serviceId) {
+      groupsByServiceId.set(serviceId, []);
+    }
+  }
+
+  getAllComposableConversations(state)
+    .filter(conversation => conversation.type === 'group')
+    .forEach(group => {
+      group.memberships?.forEach(({ aci }) => {
+        const groups = groupsByServiceId.get(aci);
+        if (groups && groups.at(-1) !== group) {
+          groups.push(group);
+        }
+      });
+    });
+
+  return id => {
+    const serviceId = getServiceIdForConversation(state, id);
+    const groups = serviceId ? groupsByServiceId.get(serviceId) : undefined;
+    return groups?.length ? getNamesByRecency(groups) : EMPTY_ARRAY;
+  };
 }
 
 /**
